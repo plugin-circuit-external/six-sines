@@ -283,6 +283,12 @@ if (SIX_SINES_WASM)
     set_target_properties(${PROJECT_NAME}_wclap PROPERTIES
             RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PROJECT_NAME}_assets)
 
+    # The thread-attach shim: lets a host run process() on its own instance, never waiting for main-thread calls.
+    enable_language(ASM)
+    target_sources(${PROJECT_NAME}_wclap PRIVATE
+            ${CMAKE_SOURCE_DIR}/src/wasm/thread-shim/thread-shim.c
+            ${CMAKE_SOURCE_DIR}/src/wasm/thread-shim/attach.s)
+
     target_link_options(${PROJECT_NAME}_wclap PRIVATE
             -Wl,--export=free
             -Wl,-z,stack-size=1048576
