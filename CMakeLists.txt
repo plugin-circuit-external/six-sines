@@ -14,6 +14,18 @@ option(COPY_AFTER_BUILD "Will copy after build" TRUE)
 option(BUILD_SINGLE_ONLY "Only build the one plugin - no seven sines out" FALSE)
 set(SIX_SINES_FORCE_ENGINE_RATE "" CACHE STRING "Ignore the patch engine rate and run at 2X or 1X the host rate")
 
+if (CMAKE_SYSTEM_PROCESSOR MATCHES "^wasm")
+    set(SIX_SINES_WASM TRUE)
+else()
+    set(SIX_SINES_WASM FALSE)
+endif()
+if (SIX_SINES_WASM)
+    set(SIX_SINES_GUI_DEFAULT FALSE)
+else()
+    set(SIX_SINES_GUI_DEFAULT TRUE)
+endif()
+option(SIX_SINES_BUILD_GUI "Build the JUCE editor into the plugin" ${SIX_SINES_GUI_DEFAULT})
+
 include(cmake/compile-options.cmake)
 
 ## New version
@@ -26,18 +38,20 @@ include(cmake/CmakeRC.cmake)
 file(GLOB_RECURSE PATCHES  "resources/factory_patches/*.sxsnp")
 cmrc_add_resource_library(${PROJECT_NAME}-patches NAMESPACE sixsines_patches ${PATCHES})
 
-file(GLOB THEMES "resources/factory_themes/*.sixtheme")
-cmrc_add_resource_library(${PROJECT_NAME}-themes NAMESPACE sixsines_themes ${THEMES})
+if (SIX_SINES_BUILD_GUI)
+    file(GLOB THEMES "resources/factory_themes/*.sixtheme")
+    cmrc_add_resource_library(${PROJECT_NAME}-themes NAMESPACE sixsines_themes ${THEMES})
 
-file(GLOB FONTS
-        "resources/fonts/Manrope/static/*.ttf"
-        "resources/fonts/Anonymous_Pro/*.ttf")
-# The fonts library also carries the about-screen assets (icon + acknowledgements)
-# so we don't need a separate cmrc target for two files.
-cmrc_add_resource_library(${PROJECT_NAME}-fonts NAMESPACE sixsines_fonts
-        ${FONTS}
-        resources/icon/SixSinesIcon.png
-        doc/ack.md)
+    file(GLOB FONTS
+            "resources/fonts/Manrope/static/*.ttf"
+            "resources/fonts/Anonymous_Pro/*.ttf")
+    # The fonts library also carries the about-screen assets (icon + acknowledgements)
+    # so we don't need a separate cmrc target for two files.
+    cmrc_add_resource_library(${PROJECT_NAME}-fonts NAMESPACE sixsines_fonts
+            ${FONTS}
+            resources/icon/SixSinesIcon.png
+            doc/ack.md)
+endif()
 
 set(JUCE_PATH "${CMAKE_SOURCE_DIR}/libs/JUCE")
 add_subdirectory(libs)
@@ -47,6 +61,21 @@ add_library(${PROJECT_NAME}-impl STATIC
         src/clap/six-sines-clap-entry-impl.cpp
         src/clap/preset-discovery-impl.cpp
 
+        src/presets/preset-manager.cpp
+
+        src/dsp/sintable.cpp
+        src/dsp/wavetable_build.cpp
+        src/dsp/wavetable_io.cpp
+
+        src/synth/synth.cpp
+        src/synth/voice.cpp
+        src/synth/patch.cpp
+        src/synth/mod_matrix.cpp
+        src/synth/macro_usage.cpp
+)
+
+if (SIX_SINES_BUILD_GUI)
+    target_sources(${PROJECT_NAME}-impl PRIVATE
         src/ui/six-sines-editor.cpp
         src/ui/about-screen.cpp
         src/ui/spectrum-analyzer.cpp
@@ -69,20 +98,12 @@ add_library(${PROJECT_NAME}-impl STATIC
         src/ui/playmode-sub-panel.cpp
         src/ui/settings-panel.cpp
 
-        src/presets/preset-manager.cpp
         src/presets/ui-theme-manager.cpp
-
-        src/dsp/sintable.cpp
-        src/dsp/wavetable_build.cpp
-        src/dsp/wavetable_io.cpp
-
-        src/synth/synth.cpp
-        src/synth/voice.cpp
-        src/synth/patch.cpp
-        src/synth/mod_matrix.cpp
-        src/synth/macro_usage.cpp
-
-)
+    )
+    target_compile_definitions(${PROJECT_NAME}-impl PUBLIC SIX_SINES_HAS_GUI=1)
+else()
+    target_compile_definitions(${PROJECT_NAME}-impl PUBLIC SIX_SINES_HAS_GUI=0)
+endif()
 target_include_directories(${PROJECT_NAME}-impl PUBLIC src)
 target_compile_definitions(${PROJECT_NAME}-impl PRIVATE
         PRODUCT_NAME="${PRODUCT_NAME}"
@@ -118,7 +139,7 @@ target_link_libraries(${PROJECT_NAME}-impl PUBLIC  # PW change to public since w
         clap-helpers clap-wrapper-extensions
         mts-esp-client
         fmt-header-only
-        sst-basic-blocks sst-voicemanager sst-jucegui sst-cpputils
+        sst-basic-blocks sst-voicemanager sst-cpputils
         sst-plugininfra
         sst-plugininfra::filesystem
         sst-plugininfra::tinyxml
@@ -128,13 +149,22 @@ target_link_libraries(${PROJECT_NAME}-impl PUBLIC  # PW change to public since w
         pffft
         sst-plugininfra::version_information
         sst-filters
-        sst::clap_juce_shim sst::clap_juce_shim_headers
-        juce::juce_dsp
         ${PROJECT_NAME}-patches
-        ${PROJECT_NAME}-themes
-        ${PROJECT_NAME}-fonts
         samplerate
 )
+
+if (SIX_SINES_BUILD_GUI)
+    target_link_libraries(${PROJECT_NAME}-impl PUBLIC
+            sst-jucegui
+            sst::clap_juce_shim sst::clap_juce_shim_headers
+            juce::juce_dsp
+            ${PROJECT_NAME}-themes
+            ${PROJECT_NAME}-fonts
+    )
+else()
+    # The preset manager uses the header-only, JUCE-free sst::jucegui::data types
+    target_include_directories(${PROJECT_NAME}-impl PUBLIC libs/sst/sst-jucegui/include)
+endif()
 
 target_compile_definitions(clap-wrapper-compile-options-public INTERFACE CLAP_WRAPPER_LOGLEVEL=0)
 

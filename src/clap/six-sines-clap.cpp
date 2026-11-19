@@ -29,9 +29,11 @@
 #include "sst/plugininfra/cpufeatures.h"
 
 #include "sst/voicemanager/midi1_to_voicemanager.h"
+#if SIX_SINES_HAS_GUI
 #include "sst/clap_juce_shim/clap_juce_shim.h"
 
 #include "ui/six-sines-editor.h"
+#endif
 
 #include <sst/cpputils/rtsan_support.h>
 
@@ -56,7 +58,11 @@ static constexpr clap::helpers::CheckingLevel checkLevel = clap::helpers::Checki
 using plugHelper_t = clap::helpers::Plugin<misLevel, checkLevel>;
 
 template <bool multiOut>
-struct SixSinesClap : public plugHelper_t, sst::clap_juce_shim::EditorProvider
+struct SixSinesClap : public plugHelper_t
+#if SIX_SINES_HAS_GUI
+    ,
+                      sst::clap_juce_shim::EditorProvider
+#endif
 {
     SixSinesClap(const clap_host *h)
         : plugHelper_t(multiOut ? getMultiOutDescriptor() : getDescriptor(), h)
@@ -65,8 +71,10 @@ struct SixSinesClap : public plugHelper_t, sst::clap_juce_shim::EditorProvider
 
         engine->clapHost = h;
 
+#if SIX_SINES_HAS_GUI
         clapJuceShim = std::make_unique<sst::clap_juce_shim::ClapJuceShim>(this);
         clapJuceShim->setResizable(true);
+#endif
     }
     virtual ~SixSinesClap() {};
 
@@ -531,6 +539,7 @@ struct SixSinesClap : public plugHelper_t, sst::clap_juce_shim::EditorProvider
     }
 
   public:
+#if SIX_SINES_HAS_GUI
     bool implementsGui() const noexcept override { return clapJuceShim != nullptr; }
     std::unique_ptr<sst::clap_juce_shim::ClapJuceShim> clapJuceShim;
     ADD_SHIM_IMPLEMENTATION(clapJuceShim)
@@ -596,6 +605,7 @@ struct SixSinesClap : public plugHelper_t, sst::clap_juce_shim::EditorProvider
         }
         return true;
     }
+#endif
 
     static uint32_t vst3_getNumMIDIChannels(const clap_plugin *plugin, uint32_t note_port)
     {
