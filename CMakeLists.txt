@@ -61,6 +61,21 @@ endif()
 set(JUCE_PATH "${CMAKE_SOURCE_DIR}/libs/JUCE")
 add_subdirectory(libs)
 
+if (SIX_SINES_WASM)
+    # sst-plugininfra treats every non-Windows, non-Apple platform as Linux. Swap its Linux path and
+    # platform sources (dladdr, backtrace, $HOME) for WASI versions and drop libdl.
+    set_property(TARGET sst-plugininfra PROPERTY SOURCES
+            ${CMAKE_BINARY_DIR}/gen/paths_subst.cpp
+            ${CMAKE_SOURCE_DIR}/libs/sst/sst-plugininfra/src/cpufeatures.cpp
+            ${CMAKE_SOURCE_DIR}/src/wasm/plugininfra-wasi.cpp)
+    get_target_property(SSTPI_LINK sst-plugininfra INTERFACE_LINK_LIBRARIES)
+    list(REMOVE_ITEM SSTPI_LINK dl)
+    set_property(TARGET sst-plugininfra PROPERTY INTERFACE_LINK_LIBRARIES ${SSTPI_LINK})
+    get_target_property(SSTPI_LINK sst-plugininfra LINK_LIBRARIES)
+    list(REMOVE_ITEM SSTPI_LINK dl)
+    set_property(TARGET sst-plugininfra PROPERTY LINK_LIBRARIES ${SSTPI_LINK})
+endif()
+
 add_library(${PROJECT_NAME}-impl STATIC
         src/clap/six-sines-clap.cpp
         src/clap/six-sines-clap-entry-impl.cpp
