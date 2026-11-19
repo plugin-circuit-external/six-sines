@@ -25,6 +25,11 @@ else()
     set(SIX_SINES_GUI_DEFAULT TRUE)
 endif()
 option(SIX_SINES_BUILD_GUI "Build the JUCE editor into the plugin" ${SIX_SINES_GUI_DEFAULT})
+# MTS-ESP talks to a master through a shared library that doesn't exist in wasm
+option(SIX_SINES_USE_MTS_ESP "Build with MTS-ESP microtuning support" ${SIX_SINES_GUI_DEFAULT})
+if (SIX_SINES_BUILD_GUI AND NOT SIX_SINES_USE_MTS_ESP)
+    message(FATAL_ERROR "The editor needs MTS-ESP; turn SIX_SINES_USE_MTS_ESP on")
+endif()
 
 include(cmake/compile-options.cmake)
 
@@ -137,7 +142,6 @@ target_link_libraries(${PROJECT_NAME}-impl PUBLIC
 target_link_libraries(${PROJECT_NAME}-impl PUBLIC  # PW change to public since we now have tests
         simde
         clap-helpers clap-wrapper-extensions
-        mts-esp-client
         fmt-header-only
         sst-basic-blocks sst-voicemanager sst-cpputils
         sst-plugininfra
@@ -152,6 +156,13 @@ target_link_libraries(${PROJECT_NAME}-impl PUBLIC  # PW change to public since w
         ${PROJECT_NAME}-patches
         samplerate
 )
+
+if (SIX_SINES_USE_MTS_ESP)
+    target_link_libraries(${PROJECT_NAME}-impl PUBLIC mts-esp-client)
+    target_compile_definitions(${PROJECT_NAME}-impl PUBLIC SIX_SINES_HAS_MTS_ESP=1)
+else()
+    target_compile_definitions(${PROJECT_NAME}-impl PUBLIC SIX_SINES_HAS_MTS_ESP=0)
+endif()
 
 if (SIX_SINES_BUILD_GUI)
     target_link_libraries(${PROJECT_NAME}-impl PUBLIC

@@ -17,7 +17,9 @@
 #include "sst/cpputils/constructors.h"
 #include "synth/matrix_index.h"
 #include "synth/patch.h"
+#if SIX_SINES_HAS_MTS_ESP
 #include "libMTSClient.h"
+#endif
 
 namespace baconpaul::six_sines
 {
@@ -138,6 +140,7 @@ void Voice::renderBlock()
     }
 
     float retuneKey = voiceValues.key;
+#if SIX_SINES_HAS_MTS_ESP
     if (monoValues.mtsHasMaster)
     {
         if (monoValues.mpeActive)
@@ -163,6 +166,7 @@ void Voice::renderBlock()
         }
     }
     else
+#endif
     {
         retuneKey += voiceValues.mpeBendInSemisLag.v;
     }

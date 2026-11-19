@@ -24,7 +24,9 @@
 #include "tinyxml/tinyxml.h"
 #include "sst/plugininfra/paths.h"
 
+#if SIX_SINES_HAS_MTS_ESP
 #include "libMTSClient.h"
+#endif
 
 namespace baconpaul::six_sines
 {
@@ -39,7 +41,9 @@ Synth::Synth(bool mo)
       voices(sst::cpputils::make_array<Voice, VMConfig::maxVoiceCount>(patch, monoValues))
 {
     voiceManager = std::make_unique<voiceManager_t>(responder, monoResponder);
+#if SIX_SINES_HAS_MTS_ESP
     monoValues.mtsClient = MTS_RegisterClient();
+#endif
 
     for (int i = 0; i < numMacros; ++i)
     {
@@ -128,10 +132,12 @@ Synth::Synth(bool mo)
 
 Synth::~Synth()
 {
+#if SIX_SINES_HAS_MTS_ESP
     if (monoValues.mtsClient)
     {
         MTS_DeregisterClient(monoValues.mtsClient);
     }
+#endif
 
     for (auto ls : lState)
         if (ls)
@@ -767,7 +773,9 @@ void Synth::process(const clap_output_events_t *o)
 
 void Synth::refreshMtsMaster()
 {
+#if SIX_SINES_HAS_MTS_ESP
     monoValues.mtsHasMaster = monoValues.mtsClient && MTS_HasMaster(monoValues.mtsClient);
+#endif
 }
 
 void Synth::preloadTables(bool eventsPending)
