@@ -283,11 +283,14 @@ if (SIX_SINES_WASM)
     set_target_properties(${PROJECT_NAME}_wclap PROPERTIES
             RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PROJECT_NAME}_assets)
 
-    # The thread-attach shim: lets a host run process() on its own instance, never waiting for main-thread calls.
-    enable_language(ASM)
-    target_sources(${PROJECT_NAME}_wclap PRIVATE
-            ${CMAKE_SOURCE_DIR}/src/wasm/thread-shim/thread-shim.c
-            ${CMAKE_SOURCE_DIR}/src/wasm/thread-shim/attach.s)
+    # The thread-attach shim (threaded build only): lets a host run process() on its own instance, never waiting
+    # for main-thread calls. The single-threaded build (cmake/wasi-sdk-single.cmake) has no shared memory to attach to.
+    if (CMAKE_CXX_COMPILER_TARGET MATCHES "threads")
+        enable_language(ASM)
+        target_sources(${PROJECT_NAME}_wclap PRIVATE
+                ${CMAKE_SOURCE_DIR}/src/wasm/thread-shim/thread-shim.c
+                ${CMAKE_SOURCE_DIR}/src/wasm/thread-shim/attach.s)
+    endif()
 
     target_link_options(${PROJECT_NAME}_wclap PRIVATE
             -Wl,--export=free
