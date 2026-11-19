@@ -16,6 +16,7 @@
 #include "configuration.h"
 #include <clap/clap.h>
 #include <chrono>
+#include <thread>
 
 #include <clap/helpers/plugin.hh>
 #include "synth/synth.h"
