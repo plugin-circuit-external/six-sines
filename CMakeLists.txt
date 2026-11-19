@@ -44,6 +44,9 @@ if (SIX_SINES_WASM)
     string(APPEND CMAKE_CXX_FLAGS " -msimd128 -ffp-contract=off -fwasm-exceptions -mllvm -wasm-use-legacy-eh=false")
     string(APPEND CMAKE_EXE_LINKER_FLAGS " -fwasm-exceptions -lunwind")
     add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.)
+    # DWARF for the debug copy of the module (six-sines_debug/module.wasm); -g doesn't change codegen,
+    # and the bundle's module is stripped after the link.
+    add_compile_options(-g)
     # simde picks _Float16 for any non-Emscripten clang target off x86 (simde-f16.h), which wasm32
     # doesn't support.
     add_compile_definitions(SIMDE_FLOAT16_API=SIMDE_FLOAT16_API_PORTABLE)
@@ -303,6 +306,20 @@ if (SIX_SINES_WASM)
                 ${CMAKE_SOURCE_DIR}/src/wasm/thread-shim/thread-shim.c
                 ${CMAKE_SOURCE_DIR}/src/wasm/thread-shim/attach.s)
     endif()
+
+    # Release module without DWARF; the unstripped module goes to <build>/six-sines_debug/module.wasm.
+    # clap-wrapper's own POST_BUILD packs the bundle before this runs, so pack it again (with the
+    # stripped module, and six-sines.wclap/ as the top folder).
+    find_program(SIX_SINES_LLVM_STRIP llvm-strip HINTS ${WASI_SDK_PREFIX}/bin NO_DEFAULT_PATH REQUIRED)
+    set(SIX_SINES_ASSETS ${CMAKE_BINARY_DIR}/${PROJECT_NAME}_assets)
+    add_custom_command(TARGET ${PROJECT_NAME}_wclap POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/${PROJECT_NAME}_debug
+            COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:${PROJECT_NAME}_wclap>
+                    ${CMAKE_BINARY_DIR}/${PROJECT_NAME}_debug/module.wasm
+            COMMAND ${SIX_SINES_LLVM_STRIP} --strip-debug $<TARGET_FILE:${PROJECT_NAME}_wclap>
+            COMMAND ${CMAKE_COMMAND} -E chdir ${SIX_SINES_ASSETS}
+                    ${CMAKE_COMMAND} -E tar cz ${PROJECT_NAME}.wclap.tar.gz ${PROJECT_NAME}.wclap
+            VERBATIM)
 
     target_link_options(${PROJECT_NAME}_wclap PRIVATE
             -Wl,--export=free
