@@ -21,15 +21,80 @@
 
 #include "sst/plugininfra/strnatcmp.h"
 
+#if defined(SIX_SINES_FACTORY_PATCHES_DIR)
+#include <stdexcept>
+#else
 #include <cmrc/cmrc.hpp>
 
 CMRC_DECLARE(sixsines_patches);
+#endif
 
 namespace baconpaul::six_sines::presets
 {
 
 namespace
 {
+#if defined(SIX_SINES_FACTORY_PATCHES_DIR)
+// Factory patches ship as files beside the plugin: SIX_SINES_FACTORY_PATCHES_DIR/<category>/<patch>
+std::map<std::string, std::vector<std::string>> listFactoryPatches(const char *)
+{
+    std::map<std::string, std::vector<std::string>> res;
+    for (const auto &d : fs::directory_iterator(fs::path{SIX_SINES_FACTORY_PATCHES_DIR}))
+    {
+        if (!d.is_directory())
+            continue;
+        std::vector<std::string> ents;
+        for (const auto &p : fs::directory_iterator(d.path()))
+        {
+            // the same set cmrc embeds natively (*.sxsnp); some patch names start with a dot
+            if (p.is_regular_file() && p.path().extension() == ".sxsnp")
+                ents.push_back(p.path().filename().u8string());
+        }
+        res[d.path().filename().u8string()] = ents;
+    }
+    return res;
+}
+
+std::string readFactoryPatch(const char *, const std::string &cat, const std::string &pat)
+{
+    auto p = fs::path{SIX_SINES_FACTORY_PATCHES_DIR} / cat / pat;
+    std::ifstream f(p, std::ios::binary);
+    if (!f.is_open())
+        throw std::runtime_error("Unable to open factory patch " + p.u8string());
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+#else
+std::map<std::string, std::vector<std::string>> listFactoryPatches(const char *factoryPath)
+{
+    std::map<std::string, std::vector<std::string>> res;
+    auto fs = cmrc::sixsines_patches::get_filesystem();
+    for (const auto &d : fs.iterate_directory(factoryPath))
+    {
+        if (d.is_directory())
+        {
+            std::vector<std::string> ents;
+            for (const auto &p :
+                 fs.iterate_directory(std::string() + factoryPath + "/" + d.filename()))
+            {
+                ents.push_back(p.filename());
+            }
+            res[d.filename()] = ents;
+        }
+    }
+    return res;
+}
+
+std::string readFactoryPatch(const char *factoryPath, const std::string &cat,
+                             const std::string &pat)
+{
+    auto fs = cmrc::sixsines_patches::get_filesystem();
+    auto f = fs.open(std::string() + factoryPath + "/" + cat + "/" + pat);
+    return std::string(f.begin(), f.end());
+}
+#endif
+
 // Name + dirty are main-thread-only patch state: the audio patch never reads them, and the editor
 // reads them straight off patchMain. Set them on the patch (== patchMain) here rather than
 // round-tripping through the queues. Author + macro names were already written by fromState /
@@ -139,22 +204,11 @@ PresetManager::PresetManager(const clap_host_t *ch) : clapHost(ch)
 
     try
     {
-        auto fs = cmrc::sixsines_patches::get_filesystem();
-        for (const auto &d : fs.iterate_directory(factoryPath))
+        for (auto &[cat, ents] : listFactoryPatches(factoryPath))
         {
-            if (d.is_directory())
-            {
-                std::vector<std::string> ents;
-                for (const auto &p :
-                     fs.iterate_directory(std::string() + factoryPath + "/" + d.filename()))
-                {
-                    ents.push_back(p.filename());
-                }
-
-                std::sort(ents.begin(), ents.end(), [](const auto &a, const auto &b)
-                          { return strnatcasecmp(a.c_str(), b.c_str()) < 0; });
-                factoryPatchNames[d.filename()] = ents;
-            }
+            std::sort(ents.begin(), ents.end(), [](const auto &a, const auto &b)
+                      { return strnatcasecmp(a.c_str(), b.c_str()) < 0; });
+            factoryPatchNames[cat] = ents;
         }
 
         factoryPatchVector.clear();
@@ -287,9 +341,7 @@ void PresetManager::loadFactoryPreset(Patch &patch, Synth::mainToAudioQueue_T &m
 {
     try
     {
-        auto fs = cmrc::sixsines_patches::get_filesystem();
-        auto f = fs.open(std::string() + factoryPath + "/" + cat + "/" + pat);
-        auto pb = std::string(f.begin(), f.end());
+        auto pb = readFactoryPatch(factoryPath, cat, pat);
         patch.fromState(pb);
 
         // can we find this factory preset

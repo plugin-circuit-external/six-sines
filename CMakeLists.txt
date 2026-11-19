@@ -57,7 +57,9 @@ message(STATUS "DISPLAY_VERSION=${GIT_IMPLIED_DISPLAY_VERSION}; COMMIT_HASH=${GI
 
 include(cmake/CmakeRC.cmake)
 file(GLOB_RECURSE PATCHES  "resources/factory_patches/*.sxsnp")
-cmrc_add_resource_library(${PROJECT_NAME}-patches NAMESPACE sixsines_patches ${PATCHES})
+if (NOT SIX_SINES_WASM)
+    cmrc_add_resource_library(${PROJECT_NAME}-patches NAMESPACE sixsines_patches ${PATCHES})
+endif()
 
 if (SIX_SINES_BUILD_GUI)
     file(GLOB THEMES "resources/factory_themes/*.sixtheme")
@@ -184,9 +186,11 @@ target_link_libraries(${PROJECT_NAME}-impl PUBLIC  # PW change to public since w
         pffft
         sst-plugininfra::version_information
         sst-filters
-        ${PROJECT_NAME}-patches
         samplerate
 )
+if (NOT SIX_SINES_WASM)
+    target_link_libraries(${PROJECT_NAME}-impl PUBLIC ${PROJECT_NAME}-patches)
+endif()
 
 if (SIX_SINES_USE_MTS_ESP)
     target_link_libraries(${PROJECT_NAME}-impl PUBLIC mts-esp-client)
@@ -223,6 +227,14 @@ if (SIX_SINES_WASM)
     set(SIX_SINES_WCLAP_RESOURCES ${CMAKE_BINARY_DIR}/wclap-resources)
     configure_file(LICENSE.md ${SIX_SINES_WCLAP_RESOURCES}/LICENSE.md COPYONLY)
     configure_file(resources/LICENSE_GPL3 ${SIX_SINES_WCLAP_RESOURCES}/LICENSE_GPL3 COPYONLY)
+    # The factory patches (11 MB of XML) ship as files in the bundle instead of being compiled into
+    # module.wasm with cmrc; the preset manager reads them from the bundle preopen.
+    file(REMOVE_RECURSE ${SIX_SINES_WCLAP_RESOURCES}/factory_patches)
+    file(COPY resources/factory_patches DESTINATION ${SIX_SINES_WCLAP_RESOURCES}
+            FILES_MATCHING PATTERN "*.sxsnp")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PATCHES})
+    target_compile_definitions(${PROJECT_NAME}-impl PRIVATE
+            SIX_SINES_FACTORY_PATCHES_DIR="/plugin.wclap/factory_patches")
     set(SIX_SINES_EXTRA_C1ST_ARGS RESOURCE_DIRECTORY ${SIX_SINES_WCLAP_RESOURCES})
 else()
     set(SIX_SINES_FORMATS CLAP VST3 AUV2)
