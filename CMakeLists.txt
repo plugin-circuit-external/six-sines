@@ -33,6 +33,22 @@ endif()
 
 include(cmake/compile-options.cmake)
 
+if (SIX_SINES_WASM)
+    # Applied to every target (libs included). The DSP uses try/catch (std::filesystem, preset and
+    # settings parsing), so build with wasm exceptions in the standard (exnref) encoding; LLVM still
+    # defaults to the legacy encoding, which Wasmtime rejects. No -ffast-math, no relaxed SIMD.
+    # These go into CMAKE_<LANG>_FLAGS rather than add_compile_options so that configure checks
+    # (sst-plugininfra's std::filesystem probe) build in the same exception mode and link the eh
+    # variant of libc++; otherwise the probe fails on __cxa_throw and falls back to ghc::filesystem.
+    string(APPEND CMAKE_C_FLAGS " -msimd128 -ffp-contract=off")
+    string(APPEND CMAKE_CXX_FLAGS " -msimd128 -ffp-contract=off -fwasm-exceptions -mllvm -wasm-use-legacy-eh=false")
+    string(APPEND CMAKE_EXE_LINKER_FLAGS " -fwasm-exceptions -lunwind")
+    add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.)
+    # simde picks _Float16 for any non-Emscripten clang target off x86 (simde-f16.h), which wasm32
+    # doesn't support.
+    add_compile_definitions(SIMDE_FLOAT16_API=SIMDE_FLOAT16_API_PORTABLE)
+endif()
+
 ## New version
 include(libs/sst/sst-plugininfra/cmake/git-version-functions.cmake)
 version_from_versionfile_or_git()
@@ -194,11 +210,31 @@ endif()
 
 target_compile_definitions(clap-wrapper-compile-options-public INTERFACE CLAP_WRAPPER_LOGLEVEL=0)
 
+if (SIX_SINES_WASM)
+    # clap-wrapper's shared_prologue sets ANY_WASM_TOOLCHAIN with PARENT_SCOPE, which only reaches
+    # libs/, not this directory where make_clapfirst_plugins runs.
+    set(ANY_WASM_TOOLCHAIN 1)
+    set(SIX_SINES_FORMATS WCLAP)
+    set(SIX_SINES_OUTPUT_NAME "${PROJECT_NAME}")
+
+    # Files copied next to module.wasm in the .wclap bundle. clap-wrapper only makes the
+    # <name>.wclap/ folder (and a .tar.gz of it) when a RESOURCE_DIRECTORY is given; without one it
+    # writes a flat <name>.wclap.wasm.
+    set(SIX_SINES_WCLAP_RESOURCES ${CMAKE_BINARY_DIR}/wclap-resources)
+    configure_file(LICENSE.md ${SIX_SINES_WCLAP_RESOURCES}/LICENSE.md COPYONLY)
+    configure_file(resources/LICENSE_GPL3 ${SIX_SINES_WCLAP_RESOURCES}/LICENSE_GPL3 COPYONLY)
+    set(SIX_SINES_EXTRA_C1ST_ARGS RESOURCE_DIRECTORY ${SIX_SINES_WCLAP_RESOURCES})
+else()
+    set(SIX_SINES_FORMATS CLAP VST3 AUV2)
+    set(SIX_SINES_OUTPUT_NAME "${PRODUCT_NAME}")
+    set(SIX_SINES_EXTRA_C1ST_ARGS "")
+endif()
+
 make_clapfirst_plugins(
         TARGET_NAME ${PROJECT_NAME}
         IMPL_TARGET ${PROJECT_NAME}-impl
 
-        OUTPUT_NAME "${PRODUCT_NAME}"
+        OUTPUT_NAME "${SIX_SINES_OUTPUT_NAME}"
 
         ENTRY_SOURCE src/clap/six-sines-clap-entry.cpp
 
@@ -207,7 +243,8 @@ make_clapfirst_plugins(
 
         COPY_AFTER_BUILD ${COPY_AFTER_BUILD}
 
-        PLUGIN_FORMATS CLAP VST3 AUV2
+        PLUGIN_FORMATS ${SIX_SINES_FORMATS}
+        ${SIX_SINES_EXTRA_C1ST_ARGS}
 
         ASSET_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PROJECT_NAME}_assets
 
@@ -223,6 +260,36 @@ make_clapfirst_plugins(
         STANDALONE_WINDOWS_ICON "${CMAKE_SOURCE_DIR}/resources/icon/SixSinesIcon.ico"
 )
 
+if (SIX_SINES_WASM)
+    # clap-wrapper's wasi-sdk path forces -fno-exceptions (PUBLIC) on the impl and wclap targets;
+    # we build with wasm exceptions instead, so take it back out.
+    foreach(tgt ${PROJECT_NAME}-impl ${PROJECT_NAME}_wclap)
+        foreach(prop COMPILE_OPTIONS INTERFACE_COMPILE_OPTIONS)
+            get_target_property(opts ${tgt} ${prop})
+            if (opts)
+                list(REMOVE_ITEM opts -fno-exceptions)
+                set_property(TARGET ${tgt} PROPERTY ${prop} ${opts})
+            endif()
+        endforeach()
+    endforeach()
+
+    # clap-wrapper exports malloc and clap_entry but not free, and leaves the main stack at
+    # wasm-ld's 64 KiB default (pthread stacks default to the same size). Memory import/export
+    # and -pthread come from cmake/wasi-sdk-threads.cmake; max memory, the growable exported
+    # table and the reactor model come from clap-wrapper.
+    # With ASSET_OUTPUT_DIRECTORY clap-wrapper sets the output directory to <assets>/<name>.wclap
+    # and the suffix to .wclap/module.wasm, which nests the bundle twice. Put it at
+    # <assets>/six-sines.wclap/module.wasm.
+    set_target_properties(${PROJECT_NAME}_wclap PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${PROJECT_NAME}_assets)
+
+    target_link_options(${PROJECT_NAME}_wclap PRIVATE
+            -Wl,--export=free
+            -Wl,-z,stack-size=1048576
+            -Wl,--max-memory=2147483648
+    )
+    return()
+endif()
 
 include(cmake/basic_installer_clapfirst.cmake)
 set(SIXSINES_EXTRA_ZIP_NAME "" CACHE STRING "Appended to the installer zip name, e.g. -ubuntu24.04-arm64")
