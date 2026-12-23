@@ -38,7 +38,14 @@
 namespace baconpaul::six_sines::ui
 {
 
-struct SpectrumAnalyzerComponent : sst::jucegui::components::WindowPanel, private juce::AsyncUpdater
+// SIXSINES_NO_THREADS (WebAssembly without threads): a timer on the UI thread runs the analysis
+// passes the worker thread would run.
+struct SpectrumAnalyzerComponent : sst::jucegui::components::WindowPanel,
+                                   private juce::AsyncUpdater
+#if SIXSINES_NO_THREADS
+    ,
+                                   private juce::Timer
+#endif
 {
     static constexpr int spectrogramColumns = 256;
 
@@ -81,6 +88,10 @@ struct SpectrumAnalyzerComponent : sst::jucegui::components::WindowPanel, privat
   private:
     void handleAsyncUpdate() override;
     void analysisThreadMain();
+#if SIXSINES_NO_THREADS
+    void timerCallback() override { analysisThreadMain(); }
+#endif
+    int analysisNewSamples{0}; // samples since the last FFT frame, kept across analysis passes
 
     // Tear down the worker, resize buffers, rebuild FFT/window for the given mode,
     // then restart the worker. Called from the UI thread.

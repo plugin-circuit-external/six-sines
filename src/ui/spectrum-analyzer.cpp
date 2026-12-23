@@ -160,6 +160,9 @@ void SpectrumAnalyzerComponent::handleAsyncUpdate() { repaint(); }
 void SpectrumAnalyzerComponent::applyMode(int newIdx)
 {
     bool wasRunning = running.exchange(false);
+#if SIXSINES_NO_THREADS
+    stopTimer();
+#endif
     if (analysisThread.joinable())
         analysisThread.join();
 
@@ -216,7 +219,12 @@ void SpectrumAnalyzerComponent::applyMode(int newIdx)
     {
         ring.subscribe();
         running = true;
+#if SIXSINES_NO_THREADS
+        analysisNewSamples = 0;
+        startTimerHz(60);
+#else
         analysisThread = std::thread(&SpectrumAnalyzerComponent::analysisThreadMain, this);
+#endif
     }
     if (defaults && modeIdx != lastSavedModeIdx)
     {
@@ -236,7 +244,7 @@ void SpectrumAnalyzerComponent::setScopeScale(int s)
 
 void SpectrumAnalyzerComponent::analysisThreadMain()
 {
-    int newSamples = 0;
+    auto &newSamples = analysisNewSamples;
 
     while (running.load(std::memory_order_relaxed))
     {
@@ -282,6 +290,9 @@ void SpectrumAnalyzerComponent::analysisThreadMain()
 
         if (!drained || windowFill < fftSize || newSamples < hopSize)
         {
+#if SIXSINES_NO_THREADS
+            return; // the next timer callback continues
+#endif
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
             continue;
         }

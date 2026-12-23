@@ -35,6 +35,9 @@
 
 #include "ui/six-sines-editor.h"
 #endif
+#if SIX_SINES_WEB_EDITOR
+#include "wasm/web-editor.h"
+#endif
 
 #include <sst/cpputils/rtsan_support.h>
 
@@ -72,6 +75,9 @@ struct SixSinesClap : public plugHelper_t
 
         engine->clapHost = h;
 
+#if SIX_SINES_WEB_EDITOR
+        webEditor = std::make_unique<webeditor::WebEditor>(*engine);
+#endif
 #if SIX_SINES_HAS_GUI
         clapJuceShim = std::make_unique<sst::clap_juce_shim::ClapJuceShim>(this);
         clapJuceShim->setResizable(true);
@@ -91,10 +97,34 @@ struct SixSinesClap : public plugHelper_t
         // audio thread only through the SET_AUDIO_DAW_STATE queue, so it is not touched here.
         engine->patch.copyValuesFrom(engine->patchMain);
         engine->setSampleRate(sampleRate);
+#if SIX_SINES_WEB_EDITOR
+        hostSampleRate = sampleRate;
+        // The native editor builds a patch's wavetables while it idles; no editor may ever open here
+        engine->reconcileWavetables();
+#endif
         return true;
     }
 
+#if SIX_SINES_WEB_EDITOR
+    bool init() noexcept override
+    {
+        webEditor->init(_host.host());
+        return true;
+    }
+    void onMainThread() noexcept override
+    {
+        engine->onMainThread();
+        webEditor->update();
+    }
+    bool implementsTimerSupport() const noexcept override { return true; }
+    void onTimer(clap_id timerId) noexcept override
+    {
+        if (webEditor->isTimer(timerId))
+            webEditor->update();
+    }
+#else
     void onMainThread() noexcept override { engine->onMainThread(); }
+#endif
 
     bool implementsAudioPorts() const noexcept override { return true; }
     uint32_t audioPortsCount(bool isInput) const noexcept override
@@ -268,6 +298,10 @@ struct SixSinesClap : public plugHelper_t
             else
                 nextEvent = nullptr;
         }
+#if SIX_SINES_WEB_EDITOR
+        if (webEditor->wantsCallback(process->frames_count, hostSampleRate))
+            _host.requestCallback();
+#endif
         return CLAP_PROCESS_CONTINUE;
     }
 
@@ -388,6 +422,9 @@ struct SixSinesClap : public plugHelper_t
         Synth::MainToAudioMsg des{Synth::MainToAudioMsg::SET_AUDIO_DAW_STATE};
         des.audioDawState = engine->dawStateMain.audio;
         engine->mainToAudio.push(des);
+#if SIX_SINES_WEB_EDITOR
+        engine->reconcileWavetables();
+#endif
         return true;
     }
 
@@ -503,6 +540,9 @@ struct SixSinesClap : public plugHelper_t
                         _host.paramsRescan(CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_TEXT);
                         _host.paramsRescan(CLAP_PARAM_RESCAN_INFO);
                     }
+#if SIX_SINES_WEB_EDITOR
+                    engine->reconcileWavetables();
+#endif
                     return true;
                 }
                 else
@@ -534,12 +574,84 @@ struct SixSinesClap : public plugHelper_t
             engine->dawStateMain.main.recordPreset(loaded.sessionKind(), loaded.category,
                                                    loaded.sessionPath());
             engine->uiForceRebuild++;
+#if SIX_SINES_WEB_EDITOR
+            engine->reconcileWavetables();
+#endif
             return true;
         }
         return false;
     }
 
   public:
+#if SIX_SINES_WEB_EDITOR
+    std::unique_ptr<webeditor::WebEditor> webEditor;
+    double hostSampleRate{48000};
+
+    static webeditor::WebEditor &editorOf(const clap_plugin *p)
+    {
+        return *static_cast<SixSinesClap *>(p->plugin_data)->webEditor;
+    }
+
+    // clap.gui for the webview API: the page shows the editor, which zooms itself and asks for its size
+    static const clap_plugin_gui *webGui()
+    {
+        static const clap_plugin_gui gui{
+            [](const clap_plugin *, const char *api, bool isFloating)
+            { return !isFloating && strcmp(api, CLAP_WINDOW_API_WEBVIEW) == 0; },
+            [](const clap_plugin *, const char **api, bool *isFloating)
+            {
+                *api = CLAP_WINDOW_API_WEBVIEW;
+                *isFloating = false;
+                return true;
+            },
+            [](const clap_plugin *, const char *api, bool isFloating)
+            { return !isFloating && strcmp(api, CLAP_WINDOW_API_WEBVIEW) == 0; },
+            [](const clap_plugin *p) { editorOf(p).close(); },
+            [](const clap_plugin *, double) { return false; },
+            [](const clap_plugin *p, uint32_t *w, uint32_t *h)
+            {
+                *w = editorOf(p).width;
+                *h = editorOf(p).height;
+                return true;
+            },
+            [](const clap_plugin *) { return false; },
+            [](const clap_plugin *, clap_gui_resize_hints *) { return false; },
+            [](const clap_plugin *p, uint32_t *w, uint32_t *h)
+            {
+                *w = editorOf(p).width;
+                *h = editorOf(p).height;
+                return true;
+            },
+            [](const clap_plugin *p, uint32_t w, uint32_t h)
+            { return w == editorOf(p).width && h == editorOf(p).height; },
+            [](const clap_plugin *, const clap_window *) { return true; },
+            [](const clap_plugin *, const clap_window *) { return false; },
+            [](const clap_plugin *, const char *) {},
+            [](const clap_plugin *) { return true; },
+            [](const clap_plugin *) { return true; }};
+        return &gui;
+    }
+
+    static const clap_plugin_webview *webView()
+    {
+        static const clap_plugin_webview view{
+            [](const clap_plugin *, char *uri, uint32_t capacity) -> int32_t
+            {
+                static constexpr char page[] = "/ui/index.html";
+                if (uri && capacity > 0)
+                    snprintf(uri, capacity, "%s", page);
+                return sizeof(page);
+            },
+            [](const clap_plugin *, const char *, char *, uint32_t, const clap_ostream *)
+            { return false; }, // the host serves the bundle
+            [](const clap_plugin *p, const void *data, uint32_t size)
+            {
+                auto *self = static_cast<SixSinesClap *>(p->plugin_data);
+                return self->webEditor->receive(data, size, self->isActive());
+            }};
+        return &view;
+    }
+#endif
 #if SIX_SINES_HAS_GUI
     bool implementsGui() const noexcept override { return clapJuceShim != nullptr; }
     std::unique_ptr<sst::clap_juce_shim::ClapJuceShim> clapJuceShim;
@@ -651,6 +763,12 @@ struct SixSinesClap : public plugHelper_t
             static clap_plugin_auv2_param_ordering_t auv2po{auv2_get_param_order};
             return &auv2po;
         }
+#if SIX_SINES_WEB_EDITOR
+        if (strcmp(id, CLAP_EXT_GUI) == 0)
+            return webGui();
+        if (strcmp(id, CLAP_EXT_WEBVIEW) == 0)
+            return webView();
+#endif
 
         return nullptr;
     }

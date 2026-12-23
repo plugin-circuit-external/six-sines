@@ -238,6 +238,15 @@ if (SIX_SINES_WASM)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PATCHES})
     target_compile_definitions(${PROJECT_NAME}-impl PRIVATE
             SIX_SINES_FACTORY_PATCHES_DIR="/plugin.wclap/factory_patches")
+
+    # The editor runs in the page: wclap/ builds it (ui.wasm), src/wasm/web-editor.h connects it to the engine
+    set(CIRCUIT_FORGE "${CMAKE_SOURCE_DIR}/../circuit-forge" CACHE PATH "circuit-forge checkout, for the web editor")
+    if (EXISTS "${CIRCUIT_FORGE}/modules/wclap_juce/protocol.h")
+        target_include_directories(${PROJECT_NAME}-impl PRIVATE "${CIRCUIT_FORGE}/modules")
+        target_compile_definitions(${PROJECT_NAME}-impl PRIVATE SIX_SINES_WEB_EDITOR=1)
+    else()
+        message(WARNING "No circuit-forge at ${CIRCUIT_FORGE}: building without the editor")
+    endif()
     set(SIX_SINES_EXTRA_C1ST_ARGS RESOURCE_DIRECTORY ${SIX_SINES_WCLAP_RESOURCES})
 else()
     set(SIX_SINES_FORMATS CLAP VST3 AUV2)
