@@ -82,6 +82,15 @@ endif()
 
 set(JUCE_PATH "${CMAKE_SOURCE_DIR}/libs/JUCE")
 add_subdirectory(libs)
+if (SIX_SINES_WASM)
+    # The bundle is published: no folders, host name or time of the machine that built it
+    set(VERSION_FILE "${CMAKE_BINARY_DIR}/geninclude/version_information.cpp")
+    file(READ "${VERSION_FILE}" VERSION_TEXT)
+    string(REGEX REPLACE "::(build_date|build_time|build_host|cmake_binary_dir|cmake_install_prefix){\"[^\"]*\"}"
+        "::\\1{\"\"}" VERSION_TEXT "${VERSION_TEXT}")
+    string(REGEX REPLACE "::cmake_source_dir{\"[^\"]*\"}" "::cmake_source_dir{\".\"}" VERSION_TEXT "${VERSION_TEXT}")
+    file(WRITE "${VERSION_FILE}" "${VERSION_TEXT}")
+endif()
 
 if (SIX_SINES_WASM)
     # sst-plugininfra treats every non-Windows, non-Apple platform as Linux. Swap its Linux path and
