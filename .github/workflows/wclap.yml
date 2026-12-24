@@ -1,0 +1,41 @@
+name: WebCLAP
+
+on:
+  push:
+    branches: [wclap]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Release the bundle if it passes
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  wclap:
+    uses: plugin-circuit-external/circuit-forge/.github/workflows/port.yml@main
+    with:
+      name: six-sines
+      submodules: >-
+        libs/JUCE
+        libs/MTS-ESP
+        libs/clap-libs/clap
+        libs/clap-libs/clap-helpers
+        libs/clap-libs/clap-wrapper
+        libs/fmt
+        libs/libsamplerate
+        libs/pffft
+        libs/simde
+        libs/sst/sst-basic-blocks
+        libs/sst/sst-clap-helpers
+        libs/sst/sst-cmake
+        libs/sst/sst-cpputils
+        libs/sst/sst-filters
+        libs/sst/sst-jucegui
+        libs/sst/sst-plugininfra
+        libs/sst/sst-plugininfra//libs/filesystem/ghc-filesystem
+        libs/sst/sst-plugininfra//libs/miniz
+        libs/sst/sst-voicemanager
+      release: ${{ inputs.release == true }}
