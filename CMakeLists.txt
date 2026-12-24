@@ -42,7 +42,8 @@ if (SIX_SINES_WASM)
     # variant of libc++; otherwise the probe fails on __cxa_throw and falls back to ghc::filesystem.
     string(APPEND CMAKE_C_FLAGS " -msimd128 -ffp-contract=off")
     string(APPEND CMAKE_CXX_FLAGS " -msimd128 -ffp-contract=off -fwasm-exceptions -mllvm -wasm-use-legacy-eh=false")
-    string(APPEND CMAKE_EXE_LINKER_FLAGS " -fwasm-exceptions -lunwind")
+    # clang runs any wasm-opt it finds in PATH: the module must not depend on that
+    string(APPEND CMAKE_EXE_LINKER_FLAGS " -fwasm-exceptions -lunwind --no-wasm-opt")
     add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.)
     # DWARF for the debug copy of the module (six-sines_debug/module.wasm); -g doesn't change codegen,
     # and the bundle's module is stripped after the link.
