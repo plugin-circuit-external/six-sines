@@ -1,0 +1,54 @@
+title = "Six Sines"
+description = "Six-operator phase and frequency modulation synthesizer"
+authors = ["Paul Walker (BaconPaul)"]
+license = "MIT"
+own = ["resources/factory_patches", "resources/factory_themes", "resources/icon"]
+
+[upstream]
+repository = "https://github.com/baconpaul/six-sines"
+commit = "9d26bbdd13d63024b960c47a4f7446d64cfeab11"
+changes = "Built for WebAssembly, with the editor as a separate web module."
+
+[[component]]
+name = "Manrope"
+kind = "font"
+license = "OFL-1.1"
+url = "https://fonts.google.com/specimen/Manrope"
+paths = ["resources/fonts/Manrope"]
+notice = ["resources/fonts/Manrope/OFL.txt"]
+
+[[component]]
+name = "Anonymous Pro"
+kind = "font"
+license = "OFL-1.1"
+url = "https://www.marksimonson.com/fonts/view/anonymous-pro"
+paths = ["resources/fonts/Anonymous_Pro"]
+notice = ["resources/fonts/Anonymous_Pro/OFL.txt"]
+
+[[component]]
+name = "PFFFT"
+license = "UCAR AND MIT AND BSD-3-Clause"
+url = "https://bitbucket.org/jpommier/pffft"
+paths = ["libs/pffft"]
+notice = ["libs/pffft/pffft.h", "libs/pffft/fft_convolve.hpp", "libs/pffft/pffft-detail.hpp"]
+
+[[component]]
+name = "strnatcmp"
+license = "Zlib"
+url = "https://github.com/sourcefrog/natsort"
+paths = ["libs/sst/sst-plugininfra/libs/strnatcmp"]
+notice = ["libs/sst/sst-plugininfra/libs/strnatcmp/sst/plugininfra/strnatcmp.h"]
+
+[[component]]
+name = "TinyXML"
+license = "Zlib"
+url = "https://sourceforge.net/projects/tinyxml"
+paths = ["libs/sst/sst-plugininfra/libs/tinyxml"]
+notice = ["libs/sst/sst-plugininfra/libs/tinyxml/include/tinyxml/tinyxml.h"]
+
+[[component]]
+name = "ghc::filesystem"
+license = "MIT"
+url = "https://github.com/gulrak/filesystem"
+paths = ["libs/sst/sst-plugininfra/libs/filesystem"]
+notice = ["libs/sst/sst-plugininfra/libs/filesystem/ghc-filesystem/LICENSE"]
