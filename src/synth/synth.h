@@ -687,7 +687,8 @@ struct Synth
     void resendDroppedPatch();
 
     // [main, inactive] Take a patch that no audio thread read out of the queue: activate() copies
-    // patchMain, and the older values would be applied on top of it.
+    // patchMain, and the older values would be applied on top of it. The editor's changes stay, for
+    // the host to hear of them, but with patchMain's value: a state may have been loaded since.
     void dropQueuedPatch();
 
     void postLoad()

@@ -1545,9 +1545,15 @@ void Synth::resendDroppedPatch()
 void Synth::dropQueuedPatch()
 {
     for (auto n = mainToAudio.size(); n > 0; --n)
-        if (auto m = mainToAudio.pop();
-            m && m->action != MainToAudioMsg::SET_PARAM_WITHOUT_NOTIFYING)
-            mainToAudio.push(*m);
+    {
+        auto m = mainToAudio.pop();
+        if (!m || m->action == MainToAudioMsg::SET_PARAM_WITHOUT_NOTIFYING)
+            continue;
+        if (m->action == MainToAudioMsg::SET_PARAM)
+            if (auto it = patchMain.paramMap.find(m->paramId); it != patchMain.paramMap.end())
+                m->value = it->second->value;
+        mainToAudio.push(*m);
+    }
 }
 
 void Synth::resetSoloState()

@@ -109,6 +109,8 @@ struct SixSinesClap : public plugHelper_t
     {
         // the host sends no note offs for what it held
         engine->voiceManager->allSoundsOff();
+        // a knob still on its way would arrive on top of what activate() copies
+        engine->snapAllParams();
         engine->dropQueuedPatch();
     }
 
@@ -414,6 +416,8 @@ struct SixSinesClap : public plugHelper_t
         engine->dawStateMain = loadedState;
         engine->uiForceRebuild++; // an open editor rebuilds from patchMain
 
+        if (!isActive())
+            engine->dropQueuedPatch();
         if (isActive())
         {
             // Push the loaded patch into the audio-thread `patch`; this also rescans the host.
@@ -544,6 +548,8 @@ struct SixSinesClap : public plugHelper_t
                     engine->dawStateMain.main.recordPreset();
                     engine->uiForceRebuild++;
 
+                    if (!isActive())
+                        engine->dropQueuedPatch();
                     if (isActive())
                         Synth::sendEntirePatchToAudio(engine->patchMain, engine->mainToAudio,
                                                       _host.host());
