@@ -85,6 +85,11 @@ tarball, but extractors that drop empty directories lose it, and without it clan
     one and repack the `.tar.gz` (clap-wrapper packs it before the strip).
 13. `Patch::additionalFromState` keeps the values of a damaged state within the parameters' ranges, and takes the default for
     those that are no numbers. They stayed in the voices as NaN, also after a good state.
+    Wavetables in a state are limited: at most 4096, none that claims more data than its packed bytes can hold, and
+    samples that are finite and within +-100. MPE bend range and smoothing times stay within their ranges.
+    The queue to the audio thread takes a whole patch or nothing, and sends the patch again when it was full. What is
+    left in it on a deactivation, or when a state is loaded while inactive, no longer overrides the loaded state.
+    `deactivate()` ends all notes, because the host sends no note offs for them.
 
 ## Known differences and open issues
 
