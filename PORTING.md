@@ -83,6 +83,8 @@ tarball, but extractors that drop empty directories lose it, and without it clan
     natively it still uses cmrc. Same set (`*.sxsnp`) and order, so factory preset indices are unchanged.
 12. Compile with `-g`, keep the unstripped module as `six-sines_debug/module.wasm`, strip DWARF from the bundled
     one and repack the `.tar.gz` (clap-wrapper packs it before the strip).
+13. `Patch::additionalFromState` keeps the values of a damaged state within the parameters' ranges, and takes the default for
+    those that are no numbers. They stayed in the voices as NaN, also after a good state.
 
 ## Known differences and open issues
 

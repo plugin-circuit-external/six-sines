@@ -17,6 +17,7 @@
 #include "dsp/wavetable_io.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <sstream>
 namespace baconpaul::six_sines
@@ -90,6 +91,20 @@ void Patch::setupAdditionalState()
 
     additionalFromState = [this](TiXmlElement *root, uint32_t /*ver*/)
     {
+        // a damaged state: such a value stays in the voices as NaN, also after a good state
+        for (auto &[id, p] : paramMap)
+        {
+            const auto &md = p->meta;
+            auto lo = md.minVal, hi = md.maxVal;
+            // factory patches go beyond these two
+            if (p == &output.defaultTrigger)
+                hi = 2;
+            for (auto &mn : matrixNodes)
+                if (p == &mn.modulationMode)
+                    lo = -1;
+            p->value = std::isfinite(p->value) ? std::clamp(p->value, lo, hi) : md.defaultVal;
+        }
+
         readWavetablesFromState(root);
 
         auto *mn = root->FirstChildElement("macroNames");
