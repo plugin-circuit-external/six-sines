@@ -102,7 +102,14 @@ struct SixSinesClap : public plugHelper_t
         // The native editor builds a patch's wavetables while it idles; no editor may ever open here
         engine->reconcileWavetables();
 #endif
+        engine->resendDroppedPatch();
         return true;
+    }
+    void deactivate() noexcept override
+    {
+        // the host sends no note offs for what it held
+        engine->voiceManager->allSoundsOff();
+        engine->dropQueuedPatch();
     }
 
 #if SIX_SINES_WEB_EDITOR
@@ -115,6 +122,7 @@ struct SixSinesClap : public plugHelper_t
     {
         engine->onMainThread();
         webEditor->update();
+        engine->resendDroppedPatch();
     }
     bool implementsTimerSupport() const noexcept override { return true; }
     void onTimer(clap_id timerId) noexcept override
@@ -123,7 +131,11 @@ struct SixSinesClap : public plugHelper_t
             webEditor->update();
     }
 #else
-    void onMainThread() noexcept override { engine->onMainThread(); }
+    void onMainThread() noexcept override
+    {
+        engine->onMainThread();
+        engine->resendDroppedPatch();
+    }
 #endif
 
     bool implementsAudioPorts() const noexcept override { return true; }

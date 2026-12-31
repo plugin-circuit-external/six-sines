@@ -113,6 +113,9 @@ ParsedWavetable sliceFrames(const std::vector<float> &mono, uint32_t cycleLength
     r.samples->nFrames = nFrames;
     r.samples->name = name;
     r.samples->samples.assign(mono.begin(), mono.begin() + (size_t)nFrames * cycleLength);
+    // floats from a damaged file; NaN would stay in the filters after the voice
+    for (auto &s : r.samples->samples)
+        s = std::isfinite(s) ? std::clamp(s, -100.f, 100.f) : 0.f;
     return r;
 }
 } // namespace
@@ -195,6 +198,9 @@ bool inflateBytes(const uint8_t *data, size_t size, size_t expectedSize,
                   std::vector<uint8_t> &out)
 {
     if (!data || size == 0 || expectedSize == 0)
+        return false;
+    // deflate packs at most 1032:1, so a bigger size is a damaged one. It is allocated below.
+    if (expectedSize / 1032 > size)
         return false;
     out.assign(expectedSize, 0);
     mz_ulong got{(mz_ulong)expectedSize};
@@ -442,8 +448,8 @@ ParsedWavetable parseSurgeWT(const uint8_t *data, size_t size)
                     " frames, more than the " + std::to_string(wt::maxSourceFrames) + " supported");
 
     auto bytesPer = (flags & wtf_int16) ? 2u : 4u;
-    auto need = (size_t)nSamples * nTables * bytesPer;
-    if ((size_t)(end - p) < need)
+    auto need = (uint64_t)nSamples * nTables * bytesPer; // more than 32 bits hold
+    if ((uint64_t)(end - p) < need)
         return fail("Surge wavetable is truncated: wanted " + std::to_string(need) +
                     " bytes of samples, found " + std::to_string(end - p));
 
@@ -567,7 +573,7 @@ ParsedWavetable parseWav(const uint8_t *data, size_t size)
     bool isFloat = (format == 3);
     if (format != 1 && format != 3)
         return fail("unsupported WAVE encoding " + std::to_string(format));
-    if (channels == 0 || bits == 0 || (bits % 8) != 0)
+    if (channels == 0 || bits == 0 || (bits % 8) != 0 || (isFloat && bits != 32 && bits != 64))
         return fail("WAVE file has no usable format chunk");
 
     auto bytesPer = (size_t)bits / 8;

@@ -2137,6 +2137,8 @@ struct Patch : pats::PatchBase<Patch, Param>
         std::vector<uint8_t> sourceBytes;
     };
     std::vector<WavetableBlob> wavetableBlobs;
+    // a state can ask for any index; no patch has this many
+    static constexpr int maxWavetableBlobs{4096};
 
     // Append, or hand back the index these bytes already occupy. -1 when they are empty.
     int addWavetableBlob(const std::vector<uint8_t> &bytes, const std::string &name,

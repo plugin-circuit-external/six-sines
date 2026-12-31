@@ -315,9 +315,9 @@ bool reconcileWavetables(Patch &patchMain, WavetableHandoff &handoff, QueueT &to
             continue;
 
         uint32_t slot{0};
-        if (!handoff.publish(op, want, slot))
+        if (!toAudio.hasRoomFor(1) || !handoff.publish(op, want, slot))
         {
-            // every staging slot is still in flight; leave it for the next idle
+            // the queue is full or every staging slot is still in flight; leave it for the next idle
             complete = false;
             continue;
         }

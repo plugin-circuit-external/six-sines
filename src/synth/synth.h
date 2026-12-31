@@ -581,7 +581,43 @@ struct Synth
     // thread, where onMainThread() will issue the actual clap rescans.
     void requestParamRescan(uint32_t flags);
     using audioToMainQueue_t = sst::cpputils::SimpleRingBuffer<AudioToMainMsg, 1024 * 16>;
-    using mainToAudioQueue_T = sst::cpputils::SimpleRingBuffer<MainToAudioMsg, 1024 * 64>;
+    // The ring overwrites what is unread once it is full, for example when a host loads many states
+    // while it plays nothing. This one drops the new message instead and remembers that it did:
+    // patchMain has the result, and resendDroppedPatch() sends it when there is room again.
+    struct mainToAudioQueue_T : sst::cpputils::SimpleRingBuffer<MainToAudioMsg, 1024 * 64>
+    {
+        using ring_t = sst::cpputils::SimpleRingBuffer<MainToAudioMsg, 1024 * 64>;
+
+        // [main]
+        bool hasRoomFor(size_t messages)
+        {
+            if (pushed - popped.load(std::memory_order_acquire) + messages < 1024 * 64)
+                return true;
+            dropped.store(true, std::memory_order_relaxed);
+            return false;
+        }
+        void push(const MainToAudioMsg &m)
+        {
+            if (!hasRoomFor(1))
+                return;
+            ring_t::push(m);
+            ++pushed;
+        }
+        // [audio]
+        std::optional<MainToAudioMsg> pop()
+        {
+            auto m = ring_t::pop();
+            if (m)
+                popped.fetch_add(1, std::memory_order_release);
+            return m;
+        }
+
+        std::atomic<bool> dropped{false};
+
+      private:
+        uint32_t pushed{0};
+        std::atomic<uint32_t> popped{0};
+    };
     audioToMainQueue_t audioToMain;
     mainToAudioQueue_T mainToAudio;
 
@@ -646,6 +682,13 @@ struct Synth
     static void sendEntirePatchToAudio(Patch &src, mainToAudioQueue_T &mainToAudio,
                                        const clap_host_t *host,
                                        const clap_host_params_t *hostParams = nullptr);
+
+    // [main] Send patchMain again if mainToAudio was too full for a part of it.
+    void resendDroppedPatch();
+
+    // [main, inactive] Take a patch that no audio thread read out of the queue: activate() copies
+    // patchMain, and the older values would be applied on top of it.
+    void dropQueuedPatch();
 
     void postLoad()
     {

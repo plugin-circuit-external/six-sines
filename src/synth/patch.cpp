@@ -374,7 +374,8 @@ void Patch::readWavetablesFromState(TiXmlElement *root)
         for (auto *e = wts->FirstChildElement("table"); e; e = e->NextSiblingElement("table"))
         {
             int idx{-1}, raw{0};
-            if (e->QueryIntAttribute("idx", &idx) != TIXML_SUCCESS || idx < 0)
+            if (e->QueryIntAttribute("idx", &idx) != TIXML_SUCCESS || idx < 0 ||
+                idx >= maxWavetableBlobs)
                 continue;
             if (e->QueryIntAttribute("raw", &raw) != TIXML_SUCCESS || raw <= 0)
                 continue;

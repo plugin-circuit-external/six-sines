@@ -234,18 +234,19 @@ void Synth::fromDawExtraState(TiXmlElement &e, DawStateMain &s)
             s.audio.mpeActive = (active != 0);
         int bendRange{24};
         if (mpe->QueryIntAttribute("bendRange", &bendRange) == TIXML_SUCCESS)
-            s.audio.mpeBendRange = bendRange;
+            s.audio.mpeBendRange = std::clamp(bendRange, 1, 96); // as the editor does
     }
 
     // Smoothing element absent in older saves; struct defaults stand.
     auto *sm = e.FirstChildElement("smoothing");
     if (sm)
     {
+        // the editor goes to 100 ms; a value that is not a number leaves the default
         double v{0.0};
-        if (sm->QueryDoubleAttribute("midiCCMs", &v) == TIXML_SUCCESS)
-            s.audio.midiCCSmoothingTimeMs = (float)v;
-        if (sm->QueryDoubleAttribute("paramAutomationMs", &v) == TIXML_SUCCESS)
-            s.audio.paramAutomationSmoothingTimeMs = (float)v;
+        if (sm->QueryDoubleAttribute("midiCCMs", &v) == TIXML_SUCCESS && std::isfinite(v))
+            s.audio.midiCCSmoothingTimeMs = (float)std::clamp(v, 0.0, 1000.0);
+        if (sm->QueryDoubleAttribute("paramAutomationMs", &v) == TIXML_SUCCESS && std::isfinite(v))
+            s.audio.paramAutomationSmoothingTimeMs = (float)std::clamp(v, 0.0, 1000.0);
     }
 
     // Absent before 1.3 and in any state written without a preset selection; the reader then
@@ -1031,6 +1032,10 @@ void Synth::processUIQueue(const clap_output_events_t *outq)
         uiM = mainToAudio.pop();
     }
 
+    // There is room again for what the main thread could not send
+    if (mainToAudio.dropped.load(std::memory_order_relaxed) && clapHost)
+        clapHost->request_callback(clapHost);
+
     // One coalesced rescan request per drain pass.
     if (pendingRescan)
         requestParamRescan(pendingRescan);
@@ -1501,11 +1506,15 @@ void Synth::sendEntirePatchToAudio(Patch &src, mainToAudioQueue_T &mainToAudio,
     if (hostParams == nullptr)
         hostParams = static_cast<const clap_host_params_t *>(h->get_extension(h, CLAP_EXT_PARAMS));
 
-    mainToAudio.push({MainToAudioMsg::STOP_AUDIO});
-    for (const auto *p : src.params)
-        mainToAudio.push({MainToAudioMsg::SET_PARAM_WITHOUT_NOTIFYING, p->meta.id, p->value});
-    mainToAudio.push({MainToAudioMsg::START_AUDIO});
-    mainToAudio.push({MainToAudioMsg::SEND_POST_LOAD});
+    // all or nothing: half a patch would play as a mix with the one before
+    if (mainToAudio.hasRoomFor(src.params.size() + 3))
+    {
+        mainToAudio.push({MainToAudioMsg::STOP_AUDIO});
+        for (const auto *p : src.params)
+            mainToAudio.push({MainToAudioMsg::SET_PARAM_WITHOUT_NOTIFYING, p->meta.id, p->value});
+        mainToAudio.push({MainToAudioMsg::START_AUDIO});
+        mainToAudio.push({MainToAudioMsg::SEND_POST_LOAD});
+    }
 
     // A load is a bulk out-of-band value change; the host reads values / text / param info (macro
     // names) from patchMain, which the caller updated first, so tell the host to re-read directly
@@ -1517,6 +1526,28 @@ void Synth::sendEntirePatchToAudio(Patch &src, mainToAudioQueue_T &mainToAudio,
         hostParams->rescan(h, CLAP_PARAM_RESCAN_INFO);
         hostParams->request_flush(h);
     }
+}
+
+void Synth::resendDroppedPatch()
+{
+    if (!mainToAudio.dropped.load(std::memory_order_relaxed) ||
+        !mainToAudio.hasRoomFor(patchMain.params.size() + 16))
+        return;
+
+    mainToAudio.dropped.store(false, std::memory_order_relaxed);
+    sendEntirePatchToAudio(patchMain, mainToAudio, clapHost);
+    MainToAudioMsg des{MainToAudioMsg::SET_AUDIO_DAW_STATE};
+    des.audioDawState = dawStateMain.audio;
+    mainToAudio.push(des);
+    reconcileWavetables();
+}
+
+void Synth::dropQueuedPatch()
+{
+    for (auto n = mainToAudio.size(); n > 0; --n)
+        if (auto m = mainToAudio.pop();
+            m && m->action != MainToAudioMsg::SET_PARAM_WITHOUT_NOTIFYING)
+            mainToAudio.push(*m);
 }
 
 void Synth::resetSoloState()
